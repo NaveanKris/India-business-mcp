@@ -18,12 +18,15 @@ CALLS = [
     ("validate_gstin", {"gstin": "27AAPFU0939F1ZV"}),
     ("validate_gstin", {"gstin": "27AAPFU0939F1ZW"}),
     ("validate_pan", {"pan": "AAPFU0939F"}),
+    ("validate_cin", {"cin": "L17110MH1973PLC019786"}),
+    ("validate_tan", {"tan": "MUMA12345B"}),
+    ("validate_udyam", {"udyam": "UDYAM-MH-26-0012345"}),
     ("lookup_ifsc", {"ifsc": "HDFC0000001"}),
     ("lookup_pincode", {"pincode": "600004"}),
     ("find_post_office", {"name": "Mylapore", "limit": 3}),
     ("verify_business_details", {"gstin": "29AAGCB7383J1Z4", "ifsc": "HDFC0000001", "pincode": "600004"}),
 ]
-OFFLINE = {"validate_gstin", "validate_pan"}
+OFFLINE = {"validate_gstin", "validate_pan", "validate_cin", "validate_tan", "validate_udyam"}
 
 
 async def main(offline: bool) -> None:

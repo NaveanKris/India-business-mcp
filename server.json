@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.NaveanKris/india-business-mcp",
+  "title": "India Business Checks",
+  "description": "Check Indian GSTIN, PAN, CIN, TAN, Udyam, IFSC bank codes and PIN codes, and cross-check them.",
+  "repository": {
+    "url": "https://github.com/NaveanKris/India-business-mcp",
+    "source": "github"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "india-business-mcp",
+      "version": "0.2.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "INDIA_PINCODE_CSV",
+          "description": "Optional path to the All India Pincode Directory CSV, for offline PIN code lookups.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

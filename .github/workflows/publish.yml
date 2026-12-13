@@ -1,6 +1,7 @@
 name: publish
 
-# Publishes to PyPI with trusted publishing (no API token).
+# Publishes to PyPI with trusted publishing (no API token), then lists the
+# server in the official MCP Registry (GitHub OIDC login, no token either).
 # Runs when a GitHub release is published, or by hand from the Actions tab.
 on:
   release:
@@ -40,3 +41,78 @@ jobs:
         with:
           # A version already on PyPI is skipped instead of failing the run.
           skip-existing: true
+
+  mcp-registry:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # GitHub OIDC login to the MCP Registry
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.1
+      REGISTRY: https://registry.modelcontextprotocol.io
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read name and version
+        id: meta
+        run: |
+          set -euo pipefail
+          echo "name=$(jq -er .name server.json)" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -er .version server.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if this version is already listed
+        id: check
+        run: |
+          set -euo pipefail
+          name="${{ steps.meta.outputs.name }}"
+          url="$REGISTRY/v0.1/servers/${name//\//%2F}/versions/${{ steps.meta.outputs.version }}"
+          if curl --fail --silent --output /dev/null "$url"; then
+            echo "Version already in the MCP Registry; nothing to do."
+            echo "listed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "listed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install cosign
+        if: steps.check.outputs.listed == 'false'
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        if: steps.check.outputs.listed == 'false'
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Wait for the version on PyPI
+        if: steps.check.outputs.listed == 'false'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          version="${{ steps.meta.outputs.version }}"
+          for delay in 0 10 20 40 60 90; do
+            sleep "$delay"
+            if curl --fail --silent --output /dev/null "https://pypi.org/pypi/india-business-mcp/$version/json"; then
+              exit 0
+            fi
+          done
+          echo "india-business-mcp $version is not on PyPI yet."
+          exit 1
+
+      - name: Publish to the MCP Registry
+        if: steps.check.outputs.listed == 'false'
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

@@ -1,11 +1,20 @@
 # india-business-mcp
 
-An [MCP](https://modelcontextprotocol.io) server that lets Claude (or any MCP client) check Indian business details: **GSTIN, PAN, IFSC bank codes and PIN codes**.
+[![PyPI](https://img.shields.io/pypi/v/india-business-mcp)](https://pypi.org/project/india-business-mcp/)
+[![Python versions](https://img.shields.io/pypi/pyversions/india-business-mcp)](https://pypi.org/project/india-business-mcp/)
+[![tests](https://github.com/NaveanKris/India-business-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/NaveanKris/India-business-mcp/actions/workflows/tests.yml)
+[![live APIs](https://github.com/NaveanKris/India-business-mcp/actions/workflows/live.yml/badge.svg)](https://github.com/NaveanKris/India-business-mcp/actions/workflows/live.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+<!-- mcp-name: io.github.NaveanKris/india-business-mcp -->
+
+An [MCP](https://modelcontextprotocol.io) server that lets Claude (or any MCP client) check Indian business details: **GSTIN, PAN, CIN, TAN, Udyam (MSME) numbers, IFSC bank codes and PIN codes**.
 
 Ask things like:
 
 > "Is 27AAPFU0939F1ZV a valid GSTIN, and which state is it from?"
 > "Which bank and branch is HDFC0000001? Does it support RTGS?"
+> "What does CIN L17110MH1973PLC019786 tell me about the company?"
 > "Check this vendor: GSTIN 29AAGCB7383J1Z4, bank IFSC HDFC0000001, address PIN 600004."
 
 The last one is flagged, because the GSTIN is registered in Karnataka but the PIN code is in Tamil Nadu.
@@ -16,10 +25,13 @@ The last one is flagged, because the GSTIN is registered in Karnataka but the PI
 |---|---|---|
 | `validate_gstin` | Checks length, state code, embedded PAN, entity number and the mod-36 check digit. Returns the state and PAN holder type. | Offline |
 | `validate_pan` | Checks PAN format and decodes the holder type (company, firm, individual, trust...). | Offline |
+| `validate_cin` | Checks a company's Corporate Identity Number and decodes it: listed or unlisted, industry (NIC) code, state of registration, year of incorporation, company type (private, public, OPC, government, Section 8...). | Offline |
+| `validate_tan` | Checks TAN (tax deduction account number) format and returns the jurisdiction code. | Offline |
+| `validate_udyam` | Checks a Udyam (MSME) Registration Number such as `UDYAM-MH-26-0012345` and returns its state and district codes. | Offline |
 | `lookup_ifsc` | Bank, branch, address, MICR, SWIFT, and NEFT / RTGS / IMPS / UPI support for an IFSC. | Razorpay IFSC API |
 | `lookup_pincode` | Post offices, district, division and state for a PIN code. | PostalPinCode API, or a local CSV |
 | `find_post_office` | Find post offices and their PIN codes by name. | PostalPinCode API, or a local CSV |
-| `verify_business_details` | Onboarding check: validates any mix of GSTIN, PAN, IFSC and PIN code, then cross-checks them (PAN inside the GSTIN, GSTIN state vs address state, bank branch state). | Uses the above |
+| `verify_business_details` | Onboarding check: validates any mix of GSTIN, PAN, CIN, TAN, Udyam, IFSC and PIN code, then cross-checks them (PAN inside the GSTIN, GSTIN state vs address state, company registration state, bank branch state). | Uses the above |
 
 Resources: `india://gst/state-codes` (GST state code table) and `india://postal/zones` (what the first PIN digit means).
 
@@ -160,6 +172,7 @@ Or open this folder in Claude Code; the included `.mcp.json` registers the serve
 | Data | Source | Licence / terms |
 |---|---|---|
 | GSTIN, PAN | Offline rules: GST state codes, PAN structure, GSTIN check digit (mod-36 Luhn). | Rules implemented in this repo (MIT). |
+| CIN, TAN, Udyam | Offline rules: published number structures, Registrar of Companies state codes, CIN company type codes. | Rules implemented in this repo (MIT). |
 | IFSC | [Razorpay IFSC API](https://github.com/razorpay/ifsc), built from RBI NEFT/RTGS lists and NPCI lists. | razorpay/ifsc says its code is MIT and "the dataset itself is under public domain". The hosted API is free with no published SLA or rate limit; self-host it for production. |
 | PIN codes (default) | [PostalPinCode API](http://www.postalpincode.in/Api-Details), a free community API over India Post data. | No published licence or SLA. Fine for demos; use the CSV option for production. |
 | PIN codes (offline) | "All India Pincode Directory" from [data.gov.in](https://data.gov.in). | Government Open Data License - India. |
@@ -168,6 +181,8 @@ Or open this folder in Claude Code; the included `.mcp.json` registers the serve
 
 - **No GST registration lookup.** `validate_gstin` proves a GSTIN is well formed, not that it is registered, active, or belongs to a given business name. That needs the GST portal or a licensed GST Suvidha Provider (GSP) API, which are not free and open.
 - **No PAN lookup.** PAN checks are format-only.
+- **CIN, TAN and Udyam checks are structure-only.** These numbers have no check digit, so a typo that keeps the structure (one digit changed) is not caught, and nothing confirms the company or enterprise exists. A CIN state or company type code missing from this server's list gives a warning, not an error.
+- A company registered in one state can hold GSTINs and offices in others, so a CIN state that differs from the GSTIN or PIN code state is a warning, not an issue.
 - IFSC data is only as fresh as Razorpay's dataset; recently merged or closed branches may lag.
 - The PostalPinCode API is run by a third party and can be slow or down. The tools then say so instead of guessing.
 - Special GST registrations (TDS/TCS deductors, UN bodies, non-resident taxpayers) use slightly different formats; they are checked for the check digit and flagged with a warning rather than rejected.
@@ -177,8 +192,14 @@ Or open this folder in Claude Code; the included `.mcp.json` registers the serve
 
 ```bash
 uv run pytest            # offline tests, including end-to-end MCP client tests (fake HTTP)
-uv run pytest -m live    # real calls to the public APIs
+uv run pytest -m live    # real calls to the public APIs (also run weekly by GitHub Actions)
 ```
+
+### Releasing
+
+1. Raise `version` in `pyproject.toml` **and** in `server.json` (both places in that file). A test fails if they differ.
+2. Merge to `main`, then publish a GitHub release with tag `vX.Y.Z`.
+3. The `publish` workflow runs the tests, uploads to PyPI, then lists the new version in the [MCP Registry](https://registry.modelcontextprotocol.io).
 
 Layout:
 
@@ -186,6 +207,7 @@ Layout:
 src/india_business_mcp/
   server.py    MCP tools and resources
   gst.py       GSTIN / PAN validation (offline)
+  registrations.py  CIN / TAN / Udyam validation (offline)
   banks.py     IFSC format + common bank codes (offline)
   sources.py   HTTP lookups, cache, CSV loader
   states.py    GST state codes, postal zones, state-name matching

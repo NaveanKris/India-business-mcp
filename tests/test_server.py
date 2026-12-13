@@ -23,7 +23,10 @@ def data(result):
 async def test_lists_tools_and_resources(sources):
     async with Client(create_server(sources)) as client:
         names = {t.name for t in (await client.list_tools()).tools}
-        assert names == {"validate_gstin", "validate_pan", "lookup_ifsc", "lookup_pincode", "find_post_office", "verify_business_details"}
+        assert names == {
+            "validate_gstin", "validate_pan", "validate_cin", "validate_tan", "validate_udyam",
+            "lookup_ifsc", "lookup_pincode", "find_post_office", "verify_business_details",
+        }
         uris = {str(r.uri) for r in (await client.list_resources()).resources}
         assert uris == {"india://gst/state-codes", "india://postal/zones"}
 
@@ -123,3 +126,30 @@ async def test_offline_pin_zone_match_is_not_flagged(offline_sources):
         # Tamil Nadu GSTIN, Chennai PIN code: same zone, nothing to flag.
         r = data(await c.call_tool("verify_business_details", {"gstin": "33AAGCB7383J1ZF", "pincode": "600004"}))
         assert r["summary"]["issues"] == [] and r["summary"]["ok"]
+
+
+async def test_registration_tools(sources):
+    async with Client(create_server(sources)) as c:
+        r = data(await c.call_tool("validate_cin", {"cin": "L85110KA1981PLC013115"}))
+        assert r["valid_format"] and r["state"] == "Karnataka" and r["year_of_incorporation"] == 1981
+        assert data(await c.call_tool("validate_tan", {"tan": "BLRA12345B"}))["valid_format"]
+        assert not data(await c.call_tool("validate_udyam", {"udyam": "UDYAM-KR-03"}))["valid_format"]
+
+
+async def test_verify_with_company_numbers(sources):
+    async with Client(create_server(sources)) as c:
+        # Karnataka company, Karnataka GSTIN: no state warning.
+        r = data(await c.call_tool("verify_business_details", {"gstin": "29AAGCB7383J1Z4", "cin": "U72200KA2010PTC123456", "tan": "BLRA12345B", "udyam": "UDYAM-KR-03-0001234"}))
+        s = r["summary"]
+        assert s["ok"] and s["warnings"] == []
+        assert s["states_seen"]["CIN (registered office)"] == "Karnataka"
+        # Maharashtra company with a Karnataka GSTIN: a warning, not an issue (branch registration).
+        r = data(await c.call_tool("verify_business_details", {"gstin": "29AAGCB7383J1Z4", "cin": "L17110MH1973PLC019786"}))
+        s = r["summary"]
+        assert s["ok"]
+        assert any("registered in Maharashtra" in w for w in s["warnings"])
+        # Bad CIN, TAN and Udyam are issues.
+        r = data(await c.call_tool("verify_business_details", {"cin": "L17110MH1973PLC01978", "tan": "MUM112345B", "udyam": "UDYAM-MH"}))
+        issues = r["summary"]["issues"]
+        assert not r["summary"]["ok"]
+        assert {i.split(":")[0] for i in issues} == {"CIN", "TAN", "Udyam"}
