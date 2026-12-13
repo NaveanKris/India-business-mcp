@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "india-business": {
+      "command": "uv",
+      "args": ["run", "--directory", ".", "india-business-mcp"]
+    }
+  }
+}

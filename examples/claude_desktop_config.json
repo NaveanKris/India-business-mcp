@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "india-business": {
+      "command": "uvx",
+      "args": ["--from", "/ABSOLUTE/PATH/TO/mcp-india-business", "india-business-mcp"]
+    }
+  }
+}

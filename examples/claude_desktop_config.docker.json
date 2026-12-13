@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "india-business": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "india-business-mcp"]
+    }
+  }
+}
