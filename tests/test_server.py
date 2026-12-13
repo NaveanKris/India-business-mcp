@@ -25,7 +25,15 @@ async def test_lists_tools_and_resources(sources):
         names = {t.name for t in (await client.list_tools()).tools}
         assert names == {"validate_gstin", "validate_pan", "lookup_ifsc", "lookup_pincode", "find_post_office", "verify_business_details"}
         uris = {str(r.uri) for r in (await client.list_resources()).resources}
-        assert "india://gst/state-codes" in uris
+        assert uris == {"india://gst/state-codes", "india://postal/zones"}
+
+
+async def test_read_resources(sources):
+    async with Client(create_server(sources)) as client:
+        codes = json.loads((await client.read_resource("india://gst/state-codes")).contents[0].text)
+        assert codes["27"] == "Maharashtra" and codes["33"] == "Tamil Nadu" and len(codes) == 41
+        zones = json.loads((await client.read_resource("india://postal/zones")).contents[0].text)
+        assert set(zones) == set("123456789") and zones["6"].startswith("Southern")
 
 
 async def test_validate_gstin_tool(sources):
@@ -98,3 +106,20 @@ async def test_offline_degrades_gracefully(offline_sources):
         r = data(await c.call_tool("verify_business_details", {"gstin": "33ABCDE1234F1ZX", "ifsc": "HDFC0000001"}))
         assert any("IFSC not checked live" in w for w in r["summary"]["warnings"])
         assert r["summary"]["all_checks_ran"] is False
+
+
+async def test_offline_flags_state_mismatch_from_pin_zone(offline_sources):
+    async with Client(create_server(offline_sources)) as c:
+        # Karnataka GSTIN, Chennai PIN code (zone 6), PIN service down.
+        r = data(await c.call_tool("verify_business_details", {"gstin": "29AAGCB7383J1Z4", "pincode": "600004"}))
+        s = r["summary"]
+        assert not s["ok"] and s["all_checks_ran"] is False
+        assert any("Karnataka" in i and "postal zone" in i for i in s["issues"])
+        assert r["pincode"]["postal_zone"].startswith("Southern")
+
+
+async def test_offline_pin_zone_match_is_not_flagged(offline_sources):
+    async with Client(create_server(offline_sources)) as c:
+        # Tamil Nadu GSTIN, Chennai PIN code: same zone, nothing to flag.
+        r = data(await c.call_tool("verify_business_details", {"gstin": "33AAGCB7383J1ZF", "pincode": "600004"}))
+        assert r["summary"]["issues"] == [] and r["summary"]["ok"]

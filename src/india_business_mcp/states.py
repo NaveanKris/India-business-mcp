@@ -76,6 +76,20 @@ POSTAL_ZONES: dict[str, str] = {
     "9": "Army Postal Service / Field Post Office",
 }
 
+# States served by each postal zone, for an offline cross-check when the PIN code
+# service is unreachable. Puducherry is in two zones: Yanam has 533xxx PIN codes.
+POSTAL_ZONE_STATES: dict[str, tuple[str, ...]] = {
+    "1": ("Delhi", "Haryana", "Punjab", "Himachal Pradesh", "Jammu and Kashmir", "Ladakh", "Chandigarh"),
+    "2": ("Uttar Pradesh", "Uttarakhand"),
+    "3": ("Rajasthan", "Gujarat", "Dadra and Nagar Haveli and Daman and Diu"),
+    "4": ("Maharashtra", "Goa", "Madhya Pradesh", "Chhattisgarh"),
+    "5": ("Andhra Pradesh", "Telangana", "Karnataka", "Puducherry"),
+    "6": ("Tamil Nadu", "Kerala", "Puducherry", "Lakshadweep"),
+    "7": ("West Bengal", "Odisha", "Assam", "Sikkim", "Arunachal Pradesh", "Nagaland", "Manipur",
+          "Mizoram", "Tripura", "Meghalaya", "Andaman and Nicobar Islands"),
+    "8": ("Bihar", "Jharkhand"),
+}
+
 # Spellings that differ between sources, mapped to one canonical key.
 _STATE_ALIASES: dict[str, str] = {
     "orissa": "odisha",
@@ -88,7 +102,7 @@ _STATE_ALIASES: dict[str, str] = {
     "dadranagarhaveli": "dadraandnagarhavelianddamananddiu",
     "dadraandnagarhaveli": "dadraandnagarhavelianddamananddiu",
     "damananddiu": "dadraandnagarhavelianddamananddiu",
-    "andhrapradeshbefore2014reorganisation": "andhrapradesh",
+    "andhrapradeshbeforereorganisation": "andhrapradesh",
     "uttaranchal": "uttarakhand",
     "tamilnadu": "tamilnadu",
 }
@@ -100,3 +114,16 @@ def state_key(name: str | None) -> str | None:
         return None
     key = re.sub(r"[^a-z]", "", name.lower().replace("&", "and"))
     return _STATE_ALIASES.get(key, key) or None
+
+
+def state_in_postal_zone(state: str | None, pincode: str) -> bool | None:
+    """Whether a state is served by the postal zone of a PIN code (its first digit).
+
+    Returns None when this cannot be decided, e.g. Army Postal Service PIN codes or an
+    unknown state.
+    """
+    zone = POSTAL_ZONE_STATES.get(pincode[:1])
+    key = state_key(state)
+    if not zone or not key:
+        return None
+    return key in {state_key(s) for s in zone}

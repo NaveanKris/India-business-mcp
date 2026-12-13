@@ -23,7 +23,7 @@ The last one is flagged, because the GSTIN is registered in Karnataka but the PI
 
 Resources: `india://gst/state-codes` (GST state code table) and `india://postal/zones` (what the first PIN digit means).
 
-All tools are read-only. Invalid input is reported as `valid_format: false` with readable `errors`, not as a crash. If an upstream service is down, the tool returns an error message that still says what could be checked offline, and `verify_business_details` carries on and marks `all_checks_ran: false`.
+All tools are read-only. Invalid input is reported as `valid_format: false` with readable `errors`, not as a crash. If an upstream service is down, the tool returns an error message that still says what could be checked offline, and `verify_business_details` carries on and marks `all_checks_ran: false`. Even then, a GSTIN state that does not match the postal zone of the PIN code (its first digit) is still flagged.
 
 ## Demo
 

@@ -16,7 +16,7 @@ from .banks import check_ifsc_format
 from .gst import validate_gstin as _validate_gstin
 from .gst import validate_pan as _validate_pan
 from .sources import Sources, SourceUnavailable
-from .states import GST_STATE_CODES, POSTAL_ZONES, state_key
+from .states import GST_STATE_CODES, POSTAL_ZONES, state_in_postal_zone, state_key
 
 INSTRUCTIONS = """\
 Checks for Indian business identifiers.
@@ -172,8 +172,16 @@ def create_server(sources: Sources | None = None) -> MCPServer:
                 if r.get("found") and isinstance(r.get("state"), str):
                     states["PIN code"] = r["state"]
             except ToolError as exc:
-                out["pincode"] = {"input": pincode, "checked": False, "error": str(exc)}
+                fmt = check_pincode_format(pincode)
+                out["pincode"] = {"input": pincode, "checked": False, "error": str(exc), "postal_zone": fmt["postal_zone"]}
                 warnings.append(f"PIN code not checked live: {exc}")
+                # Offline fallback: the first digit of a PIN code gives its postal zone.
+                if "GSTIN" in states and state_in_postal_zone(states["GSTIN"], fmt["pincode"]) is False:
+                    issues.append(
+                        f"GSTIN is registered in {states['GSTIN']} but PIN code {fmt['pincode']} is in the "
+                        f"{fmt['postal_zone']} postal zone, which does not include that state. "
+                        "A GSTIN only covers one state (offline check from the first digit of the PIN code)."
+                    )
 
         if "GSTIN" in states and "PIN code" in states and state_key(states["GSTIN"]) != state_key(states["PIN code"]):
             issues.append(f"GSTIN is registered in {states['GSTIN']} but the PIN code is in {states['PIN code']}. A GSTIN only covers one state.")
