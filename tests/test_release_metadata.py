@@ -17,7 +17,8 @@ def pyproject_version() -> str:
 
 def test_versions_match():
     server = json.loads((ROOT / "server.json").read_text())
-    versions = {pyproject_version(), __version__, server["version"], *(p["version"] for p in server["packages"])}
+    manifest = json.loads((ROOT / "mcpb" / "manifest.json").read_text())
+    versions = {pyproject_version(), __version__, server["version"], manifest["version"], *(p["version"] for p in server["packages"])}
     assert len(versions) == 1, f"Versions differ: {versions}"
 
 
@@ -31,3 +32,15 @@ def test_server_json_points_at_this_package():
     server = json.loads((ROOT / "server.json").read_text())
     assert server["packages"][0]["identifier"] == "india-business-mcp"
     assert len(server["description"]) <= 100
+
+
+async def test_extension_manifest_lists_every_tool():
+    from mcp import Client
+
+    from india_business_mcp.server import create_server
+    from india_business_mcp.sources import Sources
+
+    manifest = json.loads((ROOT / "mcpb" / "manifest.json").read_text())
+    async with Client(create_server(Sources(pincode_csv="", ifsc_csv=""))) as c:
+        tools = {t.name for t in (await c.list_tools()).tools}
+    assert {t["name"] for t in manifest["tools"]} == tools

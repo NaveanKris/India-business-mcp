@@ -134,7 +134,9 @@ docker run -i --rm india-business-mcp
 
 ### Claude Desktop
 
-Add this to `claude_desktop_config.json` (Settings > Developer > Edit Config), then restart Claude Desktop:
+**Easiest: one-click extension.** Download `india-business-mcp-<version>.mcpb` from the [latest release](https://github.com/NaveanKris/India-business-mcp/releases/latest) and double-click it (or drag it into Claude Desktop's Settings > Extensions). Nothing else to install. The extension settings let you pick optional local IFSC and PIN code data files for offline lookups.
+
+**Or by config file.** Add this to `claude_desktop_config.json` (Settings > Developer > Edit Config), then restart Claude Desktop:
 
 ```json
 {
@@ -166,6 +168,9 @@ Or open this folder in Claude Code; the included `.mcp.json` registers the serve
 | `IFSC_API_BASE` | `https://ifsc.razorpay.com` | Point at a self-hosted [razorpay/ifsc-api](https://github.com/razorpay/ifsc-api). |
 | `PINCODE_API_BASE` | `https://api.postalpincode.in` | Alternative PIN code API with the same response shape. |
 | `INDIA_PINCODE_CSV` | unset | Path to the government "All India Pincode Directory" CSV. When set, PIN code tools work fully offline from this file. |
+| `INDIA_IFSC_CSV` | unset | Path to Razorpay's `IFSC.csv` (download it from the [razorpay/ifsc releases](https://github.com/razorpay/ifsc/releases/latest)). When set, `lookup_ifsc` works fully offline from this file: about 180,000 branches, loaded in under a second, with only a small index kept in memory. |
+
+If a data file cannot be loaded, the server keeps running on the online service and says so in a `setup_warnings` field of the lookup results.
 
 ## Data sources and licences
 
@@ -173,7 +178,7 @@ Or open this folder in Claude Code; the included `.mcp.json` registers the serve
 |---|---|---|
 | GSTIN, PAN | Offline rules: GST state codes, PAN structure, GSTIN check digit (mod-36 Luhn). | Rules implemented in this repo (MIT). |
 | CIN, TAN, Udyam | Offline rules: published number structures, Registrar of Companies state codes, CIN company type codes. | Rules implemented in this repo (MIT). |
-| IFSC | [Razorpay IFSC API](https://github.com/razorpay/ifsc), built from RBI NEFT/RTGS lists and NPCI lists. | razorpay/ifsc says its code is MIT and "the dataset itself is under public domain". The hosted API is free with no published SLA or rate limit; self-host it for production. |
+| IFSC | [Razorpay IFSC API](https://github.com/razorpay/ifsc), built from RBI NEFT/RTGS lists and NPCI lists; or its `IFSC.csv` release file when `INDIA_IFSC_CSV` is set. | razorpay/ifsc says its code is MIT and "the dataset itself is under public domain". The hosted API is free with no published SLA or rate limit; self-host it for production. |
 | PIN codes (default) | [PostalPinCode API](http://www.postalpincode.in/Api-Details), a free community API over India Post data. | No published licence or SLA. Fine for demos; use the CSV option for production. |
 | PIN codes (offline) | "All India Pincode Directory" from [data.gov.in](https://data.gov.in). | Government Open Data License - India. |
 
@@ -183,7 +188,7 @@ Or open this folder in Claude Code; the included `.mcp.json` registers the serve
 - **No PAN lookup.** PAN checks are format-only.
 - **CIN, TAN and Udyam checks are structure-only.** These numbers have no check digit, so a typo that keeps the structure (one digit changed) is not caught, and nothing confirms the company or enterprise exists. A CIN state or company type code missing from this server's list gives a warning, not an error.
 - A company registered in one state can hold GSTINs and offices in others, so a CIN state that differs from the GSTIN or PIN code state is a warning, not an issue.
-- IFSC data is only as fresh as Razorpay's dataset; recently merged or closed branches may lag.
+- IFSC data is only as fresh as Razorpay's dataset; recently merged or closed branches may lag. With a local `IFSC.csv`, it is only as fresh as your copy: download a new one now and then.
 - The PostalPinCode API is run by a third party and can be slow or down. The tools then say so instead of guessing.
 - Special GST registrations (TDS/TCS deductors, UN bodies, non-resident taxpayers) use slightly different formats; they are checked for the check digit and flagged with a warning rather than rejected.
 - State names differ between sources ("TAMIL NADU", "Tamilnadu", "Orissa"/"Odisha"); the cross-check normalises common spellings, but an unusual spelling could cause a false mismatch.
@@ -197,9 +202,11 @@ uv run pytest -m live    # real calls to the public APIs (also run weekly by Git
 
 ### Releasing
 
-1. Raise `version` in `pyproject.toml` **and** in `server.json` (both places in that file). A test fails if they differ.
+1. Raise the version in `pyproject.toml`, `src/india_business_mcp/__init__.py`, `server.json` (both places) and `mcpb/manifest.json`. A test fails if they differ.
 2. Merge to `main`, then publish a GitHub release with tag `vX.Y.Z`.
-3. The `publish` workflow runs the tests, uploads to PyPI, then lists the new version in the [MCP Registry](https://registry.modelcontextprotocol.io).
+3. The `publish` workflow runs the tests, uploads to PyPI, builds the Claude Desktop extension and attaches it to the release, then lists the version (PyPI package and extension) in the [MCP Registry](https://registry.modelcontextprotocol.io).
+
+To build the extension locally: `./scripts/build_mcpb.sh` (needs Node.js); the file lands in `dist/`.
 
 Layout:
 
@@ -209,10 +216,12 @@ src/india_business_mcp/
   gst.py       GSTIN / PAN validation (offline)
   registrations.py  CIN / TAN / Udyam validation (offline)
   banks.py     IFSC format + common bank codes (offline)
-  sources.py   HTTP lookups, cache, CSV loader
+  sources.py   HTTP lookups, cache, local IFSC / PIN code files
   states.py    GST state codes, postal zones, state-name matching
+mcpb/          Claude Desktop extension manifest and entry point
+server.json    MCP Registry listing
 tests/         unit + end-to-end tests
-scripts/demo.py
+scripts/demo.py, scripts/build_mcpb.sh
 ```
 
 Built with the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) (v2, `MCPServer`).

@@ -110,11 +110,18 @@ def create_server(sources: Sources | None = None) -> MCPServer:
         """
         return _validate_udyam(udyam)
 
+    def with_setup_warnings(result: dict[str, Any]) -> dict[str, Any]:
+        # A local data file that failed to load is reported where its data would have been used.
+        if src.load_warnings:
+            result["setup_warnings"] = list(src.load_warnings)
+        return result
+
     # ------------------------------------------------------------------- IFSC
     @mcp.tool(title="Look up IFSC", annotations=ONLINE)
     async def lookup_ifsc(ifsc: IfscArg) -> dict[str, Any]:
         """Look up a bank branch by IFSC: bank, branch, address, MICR, and which of
-        NEFT, RTGS, IMPS and UPI it supports. Uses Razorpay's free IFSC API.
+        NEFT, RTGS, IMPS and UPI it supports. Uses Razorpay's free IFSC API, or a local
+        copy of Razorpay's IFSC dataset when one is configured.
         """
         fmt = check_ifsc_format(ifsc)
         if not fmt["valid_format"]:
@@ -125,8 +132,12 @@ def create_server(sources: Sources | None = None) -> MCPServer:
             known = f" The format is valid and the code belongs to {fmt['bank_name_offline']}." if fmt["bank_name_offline"] else " The format is valid."
             raise ToolError(f"{exc}{known} Try again later.") from exc
         if branch is None:
-            return {**fmt, "found": False, "errors": ["No bank branch has this IFSC (it may be a typo or a closed branch)."]}
-        return {"input": ifsc, "ifsc": fmt["ifsc"], "valid_format": True, "found": True, "source": "ifsc.razorpay.com", **{k: v for k, v in branch.items() if k != "ifsc"}}
+            if src.ifsc_table is not None:
+                msg = "This IFSC is not in the local IFSC file. It may be a typo or a closed branch, or newer than the file."
+            else:
+                msg = "No bank branch has this IFSC (it may be a typo or a closed branch)."
+            return with_setup_warnings({**fmt, "found": False, "errors": [msg]})
+        return with_setup_warnings({"input": ifsc, "ifsc": fmt["ifsc"], "valid_format": True, "found": True, **{k: v for k, v in branch.items() if k != "ifsc"}})
 
     # -------------------------------------------------------------- PIN codes
     @mcp.tool(title="Look up PIN code", annotations=ONLINE)
@@ -140,10 +151,10 @@ def create_server(sources: Sources | None = None) -> MCPServer:
         except SourceUnavailable as exc:
             raise ToolError(f"{exc} The PIN code is well formed ({fmt['postal_zone']}). Try again later.") from exc
         if not offices:
-            return {**fmt, "found": False, "source": source, "errors": ["No post office uses this PIN code."]}
+            return with_setup_warnings({**fmt, "found": False, "source": source, "errors": ["No post office uses this PIN code."]})
         states = sorted({o["state"] for o in offices if o.get("state")})
         districts = sorted({o["district"] for o in offices if o.get("district")})
-        return {**fmt, "found": True, "source": source, "state": states[0] if len(states) == 1 else states, "districts": districts, "post_office_count": len(offices), "post_offices": offices}
+        return with_setup_warnings({**fmt, "found": True, "source": source, "state": states[0] if len(states) == 1 else states, "districts": districts, "post_office_count": len(offices), "post_offices": offices})
 
     @mcp.tool(title="Find post office", annotations=ONLINE)
     async def find_post_office(

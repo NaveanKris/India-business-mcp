@@ -1,8 +1,10 @@
 name: publish
 
-# Publishes to PyPI with trusted publishing (no API token), then lists the
-# server in the official MCP Registry (GitHub OIDC login, no token either).
-# Runs when a GitHub release is published, or by hand from the Actions tab.
+# Publishes to PyPI with trusted publishing (no API token), builds the Claude
+# Desktop extension (.mcpb) and attaches it to the GitHub release, then lists
+# both in the official MCP Registry (GitHub OIDC login, no token either).
+# Runs when a GitHub release is published, or by hand from the Actions tab
+# (a manual run has no release, so the extension is kept as a run artifact only).
 on:
   release:
     types: [published]
@@ -42,8 +44,39 @@ jobs:
           # A version already on PyPI is skipped instead of failing the run.
           skip-existing: true
 
+  extension:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach the .mcpb file to the release
+    outputs:
+      file: ${{ steps.pack.outputs.file }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build the extension
+        id: pack
+        run: |
+          set -euo pipefail
+          ./scripts/build_mcpb.sh
+          file=$(ls dist/*.mcpb)
+          echo "file=$(basename "$file")" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: dist/*.mcpb
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/*.mcpb --clobber
+
   mcp-registry:
-    needs: publish
+    needs: [publish, extension]
     runs-on: ubuntu-latest
     permissions:
       id-token: write # GitHub OIDC login to the MCP Registry
@@ -110,6 +143,16 @@ jobs:
           done
           echo "india-business-mcp $version is not on PyPI yet."
           exit 1
+
+      - name: Add the extension to server.json
+        if: steps.check.outputs.listed == 'false' && github.event_name == 'release'
+        run: |
+          set -euo pipefail
+          url="https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}/${{ needs.extension.outputs.file }}"
+          jq --arg url "$url" --arg sha "${{ needs.extension.outputs.sha256 }}" \
+            '.packages += [{"registryType": "mcpb", "identifier": $url, "fileSha256": $sha, "transport": {"type": "stdio"}}]' \
+            server.json > server.tmp && mv server.tmp server.json
+          cat server.json
 
       - name: Publish to the MCP Registry
         if: steps.check.outputs.listed == 'false'

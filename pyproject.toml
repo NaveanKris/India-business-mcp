@@ -1,6 +1,6 @@
 [project]
 name = "india-business-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "MCP server for Indian business checks: GSTIN, PAN, CIN, TAN, Udyam, IFSC bank codes and PIN codes."
 readme = "README.md"
 license = "MIT"

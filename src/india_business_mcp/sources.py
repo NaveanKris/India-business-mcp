@@ -1,6 +1,7 @@
 """Live lookups against free public sources, with a small in-memory cache.
 
 * IFSC   -> https://ifsc.razorpay.com/<IFSC>            (Razorpay, data in the public domain)
+         or a local copy of Razorpay's IFSC.csv release file, if INDIA_IFSC_CSV is set.
 * PIN    -> https://api.postalpincode.in/pincode/<PIN>  (free community API over India Post data)
            or a local copy of the government "All India Pincode Directory" CSV
            (data.gov.in, Government Open Data License - India), if INDIA_PINCODE_CSV is set.
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import os
+import sys
 import time
 from urllib.parse import quote
 from dataclasses import dataclass, field
@@ -21,10 +23,82 @@ from typing import Any
 import httpx
 
 from . import __version__
+from .banks import COMMON_BANK_CODES
 
 USER_AGENT = f"india-business-mcp/{__version__}"
 DEFAULT_IFSC_BASE = "https://ifsc.razorpay.com"
 DEFAULT_PINCODE_BASE = "https://api.postalpincode.in"
+
+
+IFSC_API_SOURCE = "ifsc.razorpay.com"
+IFSC_CSV_SOURCE = "local IFSC.csv (Razorpay dataset)"
+
+
+def _branch_record(data: dict[str, Any], code: str, source: str) -> dict[str, Any]:
+    """Branch fields in the shape the tools return, from a Razorpay API answer or CSV row."""
+    bank_code = _clean(data.get("BANKCODE")) or code[:4]
+    return {
+        "ifsc": _clean(data.get("IFSC")) or code,
+        "bank": _clean(data.get("BANK")) or COMMON_BANK_CODES.get(bank_code),
+        "bank_code": bank_code,
+        "branch": _clean(data.get("BRANCH")),
+        "address": _clean(data.get("ADDRESS")),
+        "city": _clean(data.get("CITY")),
+        "centre": _clean(data.get("CENTRE")),
+        "district": _clean(data.get("DISTRICT")),
+        "state": _clean(data.get("STATE")),
+        "contact": _clean(data.get("CONTACT")),
+        "micr": _clean(data.get("MICR")),
+        "swift": _clean(data.get("SWIFT")),
+        "payment_systems": {
+            "neft": _yes(data.get("NEFT")),
+            "rtgs": _yes(data.get("RTGS")),
+            "imps": _yes(data.get("IMPS")),
+            "upi": _yes(data.get("UPI")),
+        },
+        "source": source,
+    }
+
+
+class IfscTable:
+    """Razorpay's IFSC.csv release file, indexed by IFSC.
+
+    The file has about 180,000 rows (35 MB). Only the byte offset of each row is kept in
+    memory; a row is read from disk when it is looked up.
+    """
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self._offsets: dict[str, int] = {}
+        with open(path, "rb") as fh:
+            header_line = fh.readline()
+            self.columns = next(csv.reader([header_line.decode("utf-8-sig")]))
+            if "IFSC" not in self.columns:
+                raise ValueError(f"{path}: no 'IFSC' column found; expected Razorpay's IFSC.csv")
+            col = self.columns.index("IFSC")
+            offset = fh.tell()
+            for line in fh:
+                if line.count(b'"') % 2:
+                    raise ValueError(f"{path}: a row spans several lines; expected Razorpay's IFSC.csv")
+                text = line.decode("utf-8").rstrip("\r\n")
+                if text:
+                    row = next(csv.reader([text]))
+                    if len(row) > col and row[col]:
+                        self._offsets[row[col].strip().upper()] = offset
+                offset += len(line)
+
+    def __len__(self) -> int:
+        return len(self._offsets)
+
+    def get(self, code: str) -> dict[str, Any] | None:
+        offset = self._offsets.get(code)
+        if offset is None:
+            return None
+        with open(self.path, "rb") as fh:
+            fh.seek(offset)
+            row = next(csv.reader([fh.readline().decode("utf-8").rstrip("\r\n")]))
+        data = {k: (None if v.strip() in {"", "NA"} else v) for k, v in zip(self.columns, row)}
+        return _branch_record(data, code, IFSC_CSV_SOURCE)
 
 
 class SourceUnavailable(Exception):
@@ -78,6 +152,7 @@ class Sources:
         ifsc_base: str | None = None,
         pincode_base: str | None = None,
         pincode_csv: str | None = None,
+        ifsc_csv: str | None = None,
         timeout: float = 10.0,
     ) -> None:
         self._client = client
@@ -85,10 +160,27 @@ class Sources:
         self.ifsc_base = (ifsc_base or os.environ.get("IFSC_API_BASE") or DEFAULT_IFSC_BASE).rstrip("/")
         self.pincode_base = (pincode_base or os.environ.get("PINCODE_API_BASE") or DEFAULT_PINCODE_BASE).rstrip("/")
         self.cache = _Cache()
-        csv_path = pincode_csv if pincode_csv is not None else os.environ.get("INDIA_PINCODE_CSV")
-        self.pincode_table: dict[str, list[dict[str, Any]]] | None = (
-            load_pincode_csv(csv_path) if csv_path else None
+        self.load_warnings: list[str] = []
+        self.pincode_table: dict[str, list[dict[str, Any]]] | None = self._load(
+            pincode_csv, "INDIA_PINCODE_CSV", load_pincode_csv, "PIN code"
         )
+        self.ifsc_table: IfscTable | None = self._load(ifsc_csv, "INDIA_IFSC_CSV", IfscTable, "IFSC")
+
+    def _load(self, given: str | None, env_name: str, loader: Any, what: str) -> Any:
+        """Load an optional local data file. A missing or unreadable file is reported and
+        the online source is used instead, so a wrong setting never stops the server."""
+        path = given if given is not None else os.environ.get(env_name, "")
+        path = path.strip()
+        # Claude Desktop extensions pass "${user_config.x}" through when an optional file is not chosen.
+        if not path or path.startswith("${"):
+            return None
+        try:
+            return loader(path)
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            msg = f"{env_name}: could not load {path!r} ({exc}). Using the online {what} service instead."
+            self.load_warnings.append(msg)
+            print(f"india-business-mcp: {msg}", file=sys.stderr)
+            return None
 
     @property
     def client(self) -> httpx.AsyncClient:
@@ -123,6 +215,8 @@ class Sources:
     # ---- IFSC -----------------------------------------------------------------
     async def ifsc(self, code: str) -> dict[str, Any] | None:
         """Branch details for a well-formed IFSC, or None if the code does not exist."""
+        if self.ifsc_table is not None:
+            return self.ifsc_table.get(code)
         key = f"ifsc:{code}"
         cached = self.cache.get(key)
         if cached is not None:
@@ -131,28 +225,10 @@ class Sources:
         if status == 404 or not isinstance(data, dict):
             self.cache.put(key, {})
             return None
-        branch = {
-            "ifsc": _clean(data.get("IFSC")) or code,
-            "bank": _clean(data.get("BANK")),
-            "bank_code": _clean(data.get("BANKCODE")),
-            "branch": _clean(data.get("BRANCH")),
-            "address": _clean(data.get("ADDRESS")),
-            "city": _clean(data.get("CITY")),
-            "centre": _clean(data.get("CENTRE")),
-            "district": _clean(data.get("DISTRICT")),
-            "state": _clean(data.get("STATE")),
-            "contact": _clean(data.get("CONTACT")),
-            "micr": _clean(data.get("MICR")),
-            "swift": _clean(data.get("SWIFT")),
-            "payment_systems": {
-                "neft": _yes(data.get("NEFT")),
-                "rtgs": _yes(data.get("RTGS")),
-                "imps": _yes(data.get("IMPS")),
-                "upi": _yes(data.get("UPI")),
-            },
-        }
+        branch = _branch_record(data, code, IFSC_API_SOURCE)
         self.cache.put(key, branch)
         return branch
+
 
     # ---- PIN codes --------------------------------------------------------------
     async def pincode(self, pin: str) -> tuple[list[dict[str, Any]], str]:
