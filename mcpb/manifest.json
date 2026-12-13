@@ -1,0 +1,110 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-latest.schema.json",
+  "manifest_version": "0.4",
+  "name": "india-business-mcp",
+  "display_name": "India Business Checks",
+  "version": "0.3.0",
+  "description": "Check Indian GSTIN, PAN, CIN, TAN, Udyam, IFSC bank codes and PIN codes, and cross-check them.",
+  "long_description": "Validates Indian business identifiers offline (GSTIN with check digit, PAN, CIN, TAN, Udyam) and looks up bank branches by IFSC and post offices by PIN code. verify_business_details runs everything at once for vendor or customer onboarding and flags mismatches, such as a GSTIN registered in one state with an address in another. Format checks do not prove that a number is registered or active.",
+  "author": {
+    "name": "Kriskav",
+    "url": "https://github.com/NaveanKris"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NaveanKris/India-business-mcp"
+  },
+  "homepage": "https://github.com/NaveanKris/India-business-mcp",
+  "documentation": "https://github.com/NaveanKris/India-business-mcp#readme",
+  "support": "https://github.com/NaveanKris/India-business-mcp/issues",
+  "license": "MIT",
+  "keywords": [
+    "india",
+    "gstin",
+    "pan",
+    "cin",
+    "ifsc",
+    "pincode",
+    "kyc",
+    "msme"
+  ],
+  "server": {
+    "type": "uv",
+    "entry_point": "main.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${__dirname}",
+        "main.py"
+      ],
+      "env": {
+        "INDIA_IFSC_CSV": "${user_config.ifsc_csv}",
+        "INDIA_PINCODE_CSV": "${user_config.pincode_csv}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "validate_gstin",
+      "description": "Check a GSTIN's format, state code, embedded PAN and check digit."
+    },
+    {
+      "name": "validate_pan",
+      "description": "Check a PAN's format and decode the holder type."
+    },
+    {
+      "name": "validate_cin",
+      "description": "Check a company CIN and decode listing status, industry, state, year and company type."
+    },
+    {
+      "name": "validate_tan",
+      "description": "Check a TAN's format."
+    },
+    {
+      "name": "validate_udyam",
+      "description": "Check a Udyam (MSME) Registration Number's format."
+    },
+    {
+      "name": "lookup_ifsc",
+      "description": "Bank, branch, address, MICR and NEFT/RTGS/IMPS/UPI support for an IFSC."
+    },
+    {
+      "name": "lookup_pincode",
+      "description": "Post offices, district and state for a PIN code."
+    },
+    {
+      "name": "find_post_office",
+      "description": "Find post offices and their PIN codes by name."
+    },
+    {
+      "name": "verify_business_details",
+      "description": "Validate GSTIN, PAN, CIN, TAN, Udyam, IFSC and PIN code together and cross-check them."
+    }
+  ],
+  "user_config": {
+    "ifsc_csv": {
+      "type": "file",
+      "title": "IFSC data file (optional)",
+      "description": "Razorpay's IFSC.csv (from github.com/razorpay/ifsc releases). When set, IFSC lookups work offline.",
+      "required": false
+    },
+    "pincode_csv": {
+      "type": "file",
+      "title": "PIN code directory file (optional)",
+      "description": "The All India Pincode Directory CSV from data.gov.in. When set, PIN code lookups work offline.",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "python": ">=3.10"
+    }
+  }
+}

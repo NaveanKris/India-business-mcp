@@ -79,10 +79,10 @@ def calls() -> list[str]:
 @pytest.fixture
 def sources(calls) -> Sources:
     client = httpx.AsyncClient(transport=httpx.MockTransport(make_handler(calls)))
-    return Sources(client, ifsc_base="https://ifsc.test", pincode_base="https://pin.test", pincode_csv="")
+    return Sources(client, ifsc_base="https://ifsc.test", pincode_base="https://pin.test", pincode_csv="", ifsc_csv="")
 
 
 @pytest.fixture
 def offline_sources(calls) -> Sources:
     client = httpx.AsyncClient(transport=httpx.MockTransport(make_handler(calls, fail=True)))
-    return Sources(client, ifsc_base="https://ifsc.test", pincode_base="https://pin.test", pincode_csv="")
+    return Sources(client, ifsc_base="https://ifsc.test", pincode_base="https://pin.test", pincode_csv="", ifsc_csv="")

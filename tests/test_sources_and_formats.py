@@ -70,7 +70,7 @@ def test_csv_directory(tmp_path):
 async def test_csv_is_used_instead_of_api(tmp_path, calls):
     p = tmp_path / "pins.csv"
     p.write_text("officename,pincode,statename,district\nMylapore H.O,600004,TAMIL NADU,CHENNAI\n", encoding="utf-8")
-    s = Sources(ifsc_base="https://ifsc.test", pincode_base="https://pin.test", pincode_csv=str(p))
+    s = Sources(ifsc_base="https://ifsc.test", pincode_base="https://pin.test", pincode_csv=str(p), ifsc_csv="")
     offices, source = await s.pincode("600004")
     assert source == "local pincode directory CSV" and offices[0]["district"] == "CHENNAI"
     hits, _ = await s.post_offices_by_name("mylapore")
