@@ -24,6 +24,7 @@ def test_state_key_matches_spellings():
     assert state_key("TAMIL NADU") == state_key("Tamil Nadu") == state_key("Tamilnadu")
     assert state_key("Orissa") == state_key("Odisha")
     assert state_key("Andaman & Nicobar Islands") == state_key("Andaman and Nicobar Islands")
+    assert state_key("Andhra Pradesh (before 2014 reorganisation)") == state_key("ANDHRA PRADESH")
 
 
 async def test_ifsc_lookup_parses_and_caches(sources: Sources, calls):
