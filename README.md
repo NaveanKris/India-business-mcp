@@ -93,6 +93,14 @@ Run `python scripts/demo.py` to start the server over stdio and call every tool 
 
 Requires Python 3.10+.
 
+From PyPI:
+
+```bash
+uvx india-business-mcp       # or: pip install india-business-mcp && india-business-mcp
+```
+
+From source:
+
 ```bash
 git clone <this repo> && cd mcp-india-business
 uv sync --extra dev          # or: python -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -114,25 +122,27 @@ docker run -i --rm india-business-mcp
 
 ### Claude Desktop
 
-Add this to `claude_desktop_config.json` (Settings > Developer > Edit Config), with your own path, then restart Claude Desktop:
+Add this to `claude_desktop_config.json` (Settings > Developer > Edit Config), then restart Claude Desktop:
 
 ```json
 {
   "mcpServers": {
     "india-business": {
       "command": "uvx",
-      "args": ["--from", "/ABSOLUTE/PATH/TO/mcp-india-business", "india-business-mcp"]
+      "args": ["india-business-mcp"]
     }
   }
 }
 ```
+
+To run from a local checkout instead, use `"args": ["--from", "/ABSOLUTE/PATH/TO/India-business-mcp", "india-business-mcp"]`.
 
 A Docker version is in `examples/claude_desktop_config.docker.json`.
 
 ### Claude Code
 
 ```bash
-claude mcp add india-business -- uvx --from /ABSOLUTE/PATH/TO/mcp-india-business india-business-mcp
+claude mcp add india-business -- uvx india-business-mcp
 ```
 
 Or open this folder in Claude Code; the included `.mcp.json` registers the server for the project.
