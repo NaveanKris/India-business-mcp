@@ -1,13 +1,13 @@
 [project]
 name = "india-business-mcp"
-version = "0.1.0"
-description = "MCP server for Indian business checks: GSTIN, PAN, IFSC bank codes and PIN codes."
+version = "0.2.0"
+description = "MCP server for Indian business checks: GSTIN, PAN, CIN, TAN, Udyam, IFSC bank codes and PIN codes."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Kriskav" }]
-keywords = ["mcp", "model-context-protocol", "india", "gstin", "ifsc", "pincode", "kyc", "claude"]
+keywords = ["mcp", "model-context-protocol", "india", "gstin", "pan", "cin", "msme", "ifsc", "pincode", "kyc", "claude"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Operating System :: OS Independent",
